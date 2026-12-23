@@ -49,6 +49,7 @@ textarea{min-height:0;height:24vh;resize:none}
 #sheet>div{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:10px}
 .fit{display:flex;flex-direction:column;gap:10px}
 #sheet>div>*{flex-shrink:0}
+html,body{height:100vh;height:100dvh}
 </style>
 <main id="app"><p>正在读取单词…</p></main>
 <nav id="nav"></nav>
@@ -125,6 +126,7 @@ function home(){
    !db&&h('div',{class:'note'},'目前记录只存在这个浏览器里，请定期到「单词库」导出备份。'),
    h('div',{class:'card hero'},h('span',{},'现在要复习'),h('div',{class:'big'},d.length+' 个单词'),
      !all.length?btn('导入第一批单词',()=>go('import'),'inv'):d.length?btn('开始复习',()=>start(d),'inv'):h('span',{},'今天的复习完成了')),
+   all.length>0&&btn('＋ 导入单词',()=>go('import')),
    btn(reverse?'模式：看中文，想法语':'模式：看法语，想中文',()=>{reverse=!reverse;render()}),
    h('div',{class:'grid3'},stat(all.length,'全部'),stat(all.filter(isHard).length,'难词'),stat(all.filter(mastered).length,'已掌握')),
    h('div',{class:'card'},h('b',{},'接下来到期'),[[1,'明天前'],[3,'3 天内'],[7,'7 天内']].map(([n,l])=>h('div',{class:'row'},h('span',{},l),h('span',{},upto(n)+' 个'))))];

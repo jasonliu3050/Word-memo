@@ -109,7 +109,7 @@ async function save(w){words.set(w.id,w);if(!db){backup();return true}
 async function remove(id){try{if(db)await db.doc('words/'+id).delete();words.delete(id);if(!db)backup();render()}catch(e){toast('删除失败，请重试')}}
 const due=()=>[...words.values()].filter(w=>!mastered(w)&&w.due<=dayStr()).sort((a,b)=>(isHard(b)-isHard(a))||a.due.localeCompare(b.due));
 
-function go(v){view=v;session=v==='review'?session:null;render();scrollTo(0,0)}
+function go(v){picked=null;view=v;session=v==='review'?session:null;render();scrollTo(0,0)}
 function start(list){if(!list.length)return;session={queue:list.map(w=>w.id),i:0,total:list.length,again:new Set(),shown:false,picked:null};view='review';render()}
 function speak(t){try{const u=new SpeechSynthesisUtterance(t);u.lang='fr-FR';speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){toast('这台设备不支持发音')}}
 
@@ -229,6 +229,26 @@ function importView(){
     btn('③ 预览',()=>{try{pending=parse(draft)}catch(e){pending=null;toast(e.message);return}previewSheet()},'primary')];
 }
 
+function swipeRow(row,w){
+  let x0=null,swiped=false,open=false;
+  const del=btn('删除',()=>remove(w.id),'warn',{style:'position:absolute;right:0;top:0;bottom:0;width:80px;visibility:hidden'});
+  const set=v=>{open=v;if(v)del.style.visibility='visible';row.style.transform=v?'translateX(-88px)':'';if(!v)del.style.visibility='hidden'};
+  row.style.cssText='position:relative;width:100%;touch-action:pan-y;transition:transform .15s;user-select:none;-webkit-user-select:none';
+  row.onpointerdown=e=>{x0=e.clientX;swiped=false;row.setPointerCapture(e.pointerId)};
+  row.onpointerup=e=>{if(x0===null)return;const dx=e.clientX-x0;x0=null;if(Math.abs(dx)>30){swiped=true;set(dx<0)}};
+  const tap=row.onclick;row.onclick=e=>{if(swiped){swiped=false;return}if(open){set(false);return}tap(e)};
+  return h('div',{style:'position:relative;overflow:hidden;flex-shrink:0'},del,row);
+}
+let picked=null;
+async function removeMany(ids){let n=0;try{for(const id of ids){if(db)await db.doc('words/'+id).delete();words.delete(id);n++}}catch(e){toast('有些单词删除失败，请重试')}
+  if(!db)backup();picked=null;render();if(n)toast('已删除 '+n+' 个单词')}
+function pickBar(items,fill){
+  if(!picked)return h('div',{class:'row'},h('span',{class:'muted'},'左滑单词可以删除'),btn('选择',()=>{picked=new Set();fill()},'',{disabled:!items.length}));
+  const all=items.every(w=>picked.has(w.id));let armed=false;
+  return h('div',{class:'row'},btn(all?'取消全选':'全选',()=>{picked=new Set(all?[]:items.map(w=>w.id));fill()}),
+    btn('删除 ('+picked.size+')',e=>{if(armed){e.target.disabled=true;removeMany([...picked])}else{armed=true;e.target.textContent='确认删除 '+picked.size+' 个'}},'warn',{disabled:!picked.size}),
+    btn('完成',()=>{picked=null;fill()}));
+}
 function library(){
   const list=h('div',{style:'display:flex;flex-direction:column;gap:8px'});
   const fill=()=>{
@@ -237,17 +257,19 @@ function library(){
     const size=Math.max(3,Math.floor((innerHeight-360)/54)),pages=Math.max(1,Math.ceil(items.length/size));page=Math.min(page,pages-1);
     list.replaceChildren(...(items.length?items.slice(page*size,(page+1)*size).map(w=>{
       let armed=false;
-      return btn([h('span',{class:'fr',lang:'fr'},w.word),' ',h('span',{class:'muted'},w.meaning)],()=>sheet(h('h1',{class:'fr'},w.word),h('div',{},w.meaning),
+      if(picked)return btn([picked.has(w.id)?'☑ ':'☐ ',h('span',{class:'fr',lang:'fr'},w.word),' ',h('span',{class:'muted'},w.meaning)],()=>{picked.has(w.id)?picked.delete(w.id):picked.add(w.id);fill()},'opt');
+      return swipeRow(btn([h('span',{class:'fr',lang:'fr'},w.word),' ',h('span',{class:'muted'},w.meaning)],()=>sheet(h('h1',{class:'fr'},w.word),h('div',{},w.meaning),
         h('div',{class:'muted'},w.pos+(mastered(w)?' · 已学会':' · 下次复习 '+w.due)+' · 忘过 '+w.lapses+' 次'),
         w.examples.map(x=>h('div',{},x)),
-        h('div',{class:'row'},btn('发音',()=>speak(w.word)),mastered(w)&&btn('重新学习',async()=>{await save({...w,streak:0,stage:0,due:dayStr()});closeSheet();fill()}),btn('删除',e=>{if(armed)remove(w.id);else{armed=true;e.target.textContent='再按一次确认删除'}},'warn'))),'opt')
+        h('div',{class:'row'},btn('发音',()=>speak(w.word)),mastered(w)&&btn('重新学习',async()=>{await save({...w,streak:0,stage:0,due:dayStr()});closeSheet();fill()}),btn('删除',e=>{if(armed)remove(w.id);else{armed=true;e.target.textContent='再按一次确认删除'}},'warn'))),'opt'),w)
     }):[h('p',{class:'muted'},words.size?'没有符合的单词':'还没有单词，先到「导入」添加。')]));
+    list.prepend(pickBar(items,fill));
     if(pages>1)list.append(h('div',{class:'row'},btn('上一页',()=>{page--;fill()},'',{disabled:!page}),h('span',{class:'muted'},(page+1)+' / '+pages),btn('下一页',()=>{page++;fill()},'',{disabled:page>=pages-1})));
   };
   fill();
   return [h('h1',{},'单词库'),
-    h('input',{type:'search',id:'search','aria-label':'搜索单词',placeholder:'搜索单词',value:query,oninput:e=>{query=e.target.value;page=0;fill()}}),
-    h('div',{class:'grid3'},[['all','全部'],['hard','难词'],['done','已掌握']].map(([k,t])=>btn(t,()=>{filter=k;page=0;render()},filter===k?'primary':''))),
+    h('input',{type:'search',id:'search','aria-label':'搜索单词',placeholder:'搜索单词',value:query,oninput:e=>{query=e.target.value;page=0;if(picked)picked=new Set();fill()}}),
+    h('div',{class:'grid3'},[['all','全部'],['hard','难词'],['done','已掌握']].map(([k,t])=>btn(t,()=>{filter=k;page=0;picked=null;render()},filter===k?'primary':''))),
     list,
     btn('导出备份',async()=>{
       const data=JSON.stringify([...words.values()],null,1);

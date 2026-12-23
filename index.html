@@ -60,7 +60,7 @@ const PROMPT=`请把下面的法语单词整理成 JSON 数组。只输出 JSON�
 每个单词的格式：
 {"word":"法语单词（名词带冠词）","pos":"词性与阴阳性，如 n.m.","meaning":"中文意思","examples":["B1-B2 难度的法语例句 —— 中文翻译"],"questions":[{"q":"题目","options":["选项1","选项2","选项3","选项4"],"answer":"与某个选项一字不差的正确答案"}]}
 每个单词给 2 个例句、2 道选择题（考用法、搭配或语境，题干不要直接给出中文意思）。
-题干和其他选项里不能出现正确答案；正确答案在 4 个选项中的位置要随机。
+做题时界面不会显示单词，题目必须单独看就能懂（不要写“这个词”）；题干和错误选项里不能出现正确答案；正确答案的位置要随机。
 单词：
 `;
 const pad=n=>String(n).padStart(2,'0');
@@ -90,7 +90,7 @@ const btn=(t,fn,cls,extra={})=>h('button',{type:'button',class:cls||'',onclick:f
 let toastT;function toast(t){$('toast').replaceChildren(h('div',{class:'note'},t));clearTimeout(toastT);toastT=setTimeout(()=>$('toast').replaceChildren(),4000)}
 const closeSheet=()=>$('sheet')?.remove();
 function sheet(...kids){closeSheet();const items=kids.flat().filter(Boolean),box=h('div',{},items),bar=h('div',{class:'row',style:'min-height:44px'});
-  document.body.append(h('div',{id:'sheet'},box,bar,btn('关闭',closeSheet,'primary')));
+  document.body.append(h('div',{id:'sheet'},box,bar,sheet.foot,btn('关闭',closeSheet,sheet.foot?'':'primary')));sheet.foot=null;
   const pages=[[]];let used=0;
   for(const e of items){const x=e.offsetHeight+10;if(used&&used+x>box.clientHeight){pages.push([]);used=0}pages.at(-1).push(e);used+=x}
   const show=i=>{box.replaceChildren(...pages[i]);box.style.zoom=1;const need=pages[i].reduce((n,e)=>n+e.offsetHeight+10,-10);if(need>box.clientHeight)box.firstChild.style.zoom=box.clientHeight/need;
@@ -103,6 +103,12 @@ addEventListener('resize',refit);document.addEventListener('focusout',refit);doc
 for(const t of ['gesturestart','gesturechange'])document.addEventListener(t,e=>e.preventDefault());
 document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});
 let page=0,tab='prompt';
+let sx=null,sy=0,edge=[true,true];
+$('app').addEventListener('touchstart',e=>{sx=null;if(view!=='import'||e.touches.length>1)return;sx=e.touches[0].clientX;sy=e.touches[0].clientY;
+  const t=e.target.closest('[data-track]');edge=t?[t.scrollLeft<=2,t.scrollLeft>=t.scrollWidth-t.clientWidth-2]:[true,true]},{passive:true});
+$('app').addEventListener('touchend',e=>{if(sx===null)return;const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;sx=null;
+  if(Math.abs(dx)<60||Math.abs(dx)<Math.abs(dy)*1.5)return;const to=dx<0&&edge[1]?'paste':dx>0&&edge[0]?'prompt':tab;
+  if(to!==tab){tab=to;document.activeElement?.blur();render()}},{passive:true});
 function backup(){try{localStorage.setItem('mots',JSON.stringify([...words.values()]))}catch(e){if(!db)toast('无法保存到这台设备，请导出备份')}}
 async function save(w){words.set(w.id,w);if(!db){backup();return true}
   try{await db.doc('words/'+w.id).set(w);return true}catch(e){toast('保存失败，请检查网络后重试');return false}}
@@ -147,15 +153,15 @@ function review(){
       if(!ok){s.busy=false;return}}
     if(g===0&&!retry){s.again.add(w.id);s.queue.push(w.id)}
     s.busy=false;next()};
-  const hide=!reverse&&!s.shown&&q&&leaks(w,q);
+  const hide=!s.shown&&!!q;
   const label=g=>{if(g===2&&streakOf(w)>=GAPS.length)return '学会了';const n=schedule(w,g).gap;return n===1?'明天':n+' 天后'};
-  const front=reverse||hide?h('div',{},h('div',{class:'big'},w.meaning),h('div',{class:'muted'},w.pos)):h('div',{class:'fr big',lang:'fr'},w.word);
+  const front=reverse?h('div',{},h('div',{class:'big'},w.meaning),h('div',{class:'muted'},w.pos)):h('div',{class:'fr big',lang:'fr'},w.word);
   return [h('div',{class:'row'},btn('← 返回',()=>go('home')),h('span',{class:'muted'},(s.i+1)+' / '+s.queue.length+(retry?' · 再练一次':''))),
-    h('div',{class:'card'},front,
+    (!hide||null)&&h('div',{class:'card'},front,
       !reverse&&!hide&&btn('发音',()=>speak(w.word)),
       s.shown&&[reverse?h('div',{class:'fr big',lang:'fr'},w.word):h('div',{},h('span',{class:'muted'},w.pos),h('h1',{},w.meaning)),
         reverse&&btn('发音',()=>speak(w.word)),
-        w.examples.length&&btn('看例句',()=>sheet(w.examples.map(x=>h('div',{class:'card'},x))))]),
+        w.examples.length>0&&btn('看例句',()=>sheet(w.examples.map(x=>h('div',{class:'card'},x))))]),
     q&&h('div',{class:'card'},h('b',{},q.q),s.opts.list.filter(o=>!s.shown||o===q.answer||o===s.picked).map(o=>btn(o,()=>{s.picked=o;s.shown=true;render()},
       'opt'+(s.shown&&o===q.answer?' right':'')+(s.picked===o&&o!==q.answer?' wrong':''),{disabled:s.shown}))),
     !s.shown?btn('显示答案',()=>{s.shown=true;render()},'primary')
@@ -204,13 +210,14 @@ function importPreview(){
   return [preview];
 }
 
-function previewSheet(){const k=[...importPreview()[0].children];k.splice(1,0,k.pop());sheet(k)}
+function previewSheet(){const k=[...importPreview()[0].children];sheet.foot=k.pop();sheet(k)}
 
 function importView(){
   const count=h('span',{class:'muted'});
   const show=()=>count.textContent='← 左右滑动选择 → '+(prompts.sel+1)+' / '+prompts.list.length;show();
   const slides=prompts.list.map(p=>{
     if(!p.text)p.text=PROMPT;
+    p.text=p.text.replace('题干和其他选项里不能出现正确答案；正确答案在 4 个选项中的位置要随机。','做题时界面不会显示单词，题目必须单独看就能懂（不要写“这个词”）；题干和错误选项里不能出现正确答案；正确答案的位置要随机。');
     const box=h('textarea',{'aria-label':'提示词内容',oninput:e=>{p.text=e.target.value;pdirty=true}});box.value=p.text;
     const name=h('input',{'aria-label':'提示词名称',value:p.name,oninput:e=>{p.name=e.target.value;pdirty=true}});
     const pick=()=>prompts.sel=prompts.list.indexOf(p);
@@ -218,10 +225,10 @@ function importView(){
       h('div',{class:'row'},btn('保存',async()=>{pick();if(await savePrompts())toast('已保存')}),
         btn('复制提示词',()=>{pick();savePrompts();copy(p.text,box)},'primary'),
         prompts.list.length>1&&btn('删除',e=>{if(e.target.dataset.a){prompts.list.splice(prompts.list.indexOf(p),1);prompts.sel=0;savePrompts();render()}else{e.target.dataset.a=1;e.target.textContent='确认删除'}},'warn')))});
-  const track=h('div',{style:'display:flex;overflow-x:auto;scroll-snap-type:x mandatory',onscroll:()=>{if(track.clientWidth){prompts.sel=Math.round(track.scrollLeft/track.clientWidth);show()}}},slides);
+  const track=h('div',{'data-track':true,style:'display:flex;overflow-x:auto;scroll-snap-type:x mandatory',onscroll:()=>{if(track.clientWidth){prompts.sel=Math.round(track.scrollLeft/track.clientWidth);show()}}},slides);
   requestAnimationFrame(()=>track.scrollLeft=prompts.sel*track.clientWidth);
   const area=h('textarea',{id:'paste',placeholder:'把 AI 输出的内容贴在这里',oninput:e=>{draft=e.target.value;pending=null}});area.value=draft;
-  const tabs=h('div',{class:'row'},[['prompt','① 提示词'],['paste','② 贴上单词']].map(([k,t])=>btn(t,()=>{tab=k;render()},tab===k?'primary':'')));
+  const tabs=h('div',{style:'display:grid;grid-template-columns:1fr 1fr;background:var(--soft);border-radius:14px;padding:4px'},[['prompt','① 提示词'],['paste','② 贴上单词']].map(([k,t])=>btn(t,()=>{tab=k;render()},tab===k?'primary':'')));
   if(tab==='prompt')return [tabs,h('div',{class:'card'},h('b',{},'① 给 AI 的提示词'),count,track,
       btn('＋ 新建提示词',()=>{prompts.list.push({name:'提示词 '+(prompts.list.length+1),text:prompts.list[prompts.sel].text});prompts.sel=prompts.list.length-1;savePrompts();render()}),
       h('span',{class:'muted'},'贴给 AI 后，在末尾加上你的单词。修改时请保留 JSON 格式那一行。'))];
@@ -235,7 +242,11 @@ function swipeRow(row,w){
   const set=v=>{open=v;if(v)del.style.visibility='visible';row.style.transform=v?'translateX(-88px)':'';if(!v)del.style.visibility='hidden'};
   row.style.cssText='position:relative;width:100%;touch-action:pan-y;transition:transform .15s;user-select:none;-webkit-user-select:none';
   row.onpointerdown=e=>{x0=e.clientX;swiped=false;row.setPointerCapture(e.pointerId)};
-  row.onpointerup=e=>{if(x0===null)return;const dx=e.clientX-x0;x0=null;if(Math.abs(dx)>30){swiped=true;set(dx<0)}};
+  row.onpointermove=e=>{if(x0===null)return;const x=Math.min(0,(open?-88:0)+e.clientX-x0);if(x<-8){del.style.visibility='visible';del.style.width=Math.max(80,-x-8)+'px';row.style.transition='none';row.style.transform='translateX('+x+'px)'}};
+  row.onpointercancel=()=>{x0=null;del.style.width='80px';row.style.transition='';set(open)};
+  row.onpointerup=e=>{if(x0===null)return;const dx=e.clientX-x0;x0=null;row.style.transition='';del.style.width='80px';
+    if(dx+(open?-88:0)<-row.offsetWidth*.6){swiped=true;row.style.transform='translateX(-100%)';remove(w.id);return}
+    if(Math.abs(dx)>30){swiped=true;set(dx<0)}else set(open)};
   const tap=row.onclick;row.onclick=e=>{if(swiped){swiped=false;return}if(open){set(false);return}tap(e)};
   return h('div',{style:'position:relative;overflow:hidden;flex-shrink:0'},del,row);
 }
@@ -257,7 +268,7 @@ function library(){
     const size=Math.max(3,Math.floor((innerHeight-360)/54)),pages=Math.max(1,Math.ceil(items.length/size));page=Math.min(page,pages-1);
     list.replaceChildren(...(items.length?items.slice(page*size,(page+1)*size).map(w=>{
       let armed=false;
-      if(picked)return btn([picked.has(w.id)?'☑ ':'☐ ',h('span',{class:'fr',lang:'fr'},w.word),' ',h('span',{class:'muted'},w.meaning)],()=>{picked.has(w.id)?picked.delete(w.id):picked.add(w.id);fill()},'opt');
+      if(picked)return btn([h('span',{style:'display:inline-block;width:16px;height:16px;border-radius:50%;border:2px solid var(--accent);margin-right:10px;vertical-align:-3px;background:'+(picked.has(w.id)?'var(--accent)':'transparent')}),h('span',{class:'fr',lang:'fr'},w.word),' ',h('span',{class:'muted'},w.meaning)],()=>{picked.has(w.id)?picked.delete(w.id):picked.add(w.id);fill()},'opt');
       return swipeRow(btn([h('span',{class:'fr',lang:'fr'},w.word),' ',h('span',{class:'muted'},w.meaning)],()=>sheet(h('h1',{class:'fr'},w.word),h('div',{},w.meaning),
         h('div',{class:'muted'},w.pos+(mastered(w)?' · 已学会':' · 下次复习 '+w.due)+' · 忘过 '+w.lapses+' 次'),
         w.examples.map(x=>h('div',{},x)),
